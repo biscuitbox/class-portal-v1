@@ -4462,11 +4462,14 @@
   function C(s, t, r) { return { s: s, t: t || '', r: r || '' }; }
 
   /* 기본 시간표: [교시][요일(0=월 … 4=금)] */
+  /* 시간표를 새로 바꿀 때는 아래 TT_VERSION 숫자를 1 올립니다.
+     그러면 예전 시간표를 저장해 둔 기기·서버도 새 기본 시간표로 바뀝니다. */
+  var TT_VERSION = 2;          /* 2026-12 시간표 변경 (수요일 1교시 기가 ↔ 3교시 한문) */
   function defaultTimetable() {
     return [
-      [C('정보','최00'),      C('국어','김00'), C('한문','이00'), C('음악','안00','음악실'), C('국어','김00')],
+      [C('정보','최00'),      C('국어','김00'), C('기가','김00'), C('음악','안00','음악실'), C('국어','김00')],
       [C('음악','안00','음악실'), C('사회','배00'), C('진로','김00'), C('국어','김00'),       C('기가','김00')],
-      [C('수학','이00'),      C('영어','차00'), C('기가','김00'), C('한문','이00'),       C('수학','이00')],
+      [C('수학','이00'),      C('영어','차00'), C('한문','이00'), C('한문','이00'),       C('수학','이00')],
       [C('체육1','정00'),     C('체육2','김00'), C('영어','전00'), C('미술','조00'),       C('과학','조00')],
       [C('국어','김00'),      C('과학','조00'), C('사회','배00'), C('영어','차00'),       C('미술','조00')],
       [C('과학','이00'),      C('스포츠','스포츠'), C('수학','이00'), C('사회','배00'),      C('체육1','정00')],
@@ -4498,14 +4501,14 @@
   var ttMode = 'view';        /* 'view' | 'all' | 'today' */
 
   function saveTimetable() {
-    writeStore(KEY_TT, { grid: timetable, override: todayOverride });
+    writeStore(KEY_TT, { ver: TT_VERSION, grid: timetable, override: todayOverride });
     queueCloudSave();
   }
 
   function loadTimetable() {
     var saved = readStore(KEY_TT);
     if (!saved || typeof saved !== 'object') return;
-    if (Array.isArray(saved.grid) && saved.grid.length === PERIOD_COUNT) {
+    if (saved.ver === TT_VERSION && Array.isArray(saved.grid) && saved.grid.length === PERIOD_COUNT) {
       var ok = true;
       saved.grid.forEach(function (row) { if (!Array.isArray(row) || row.length !== 5) ok = false; });
       if (ok) {
@@ -5390,6 +5393,7 @@
       noticeTemplates: board.noticeTemplates.map(function (t) { return { text: t.text, cat: t.cat || '' }; }),
       events: board.events.map(function (e) { return { id: e.id, name: e.name, date: e.date }; }),
       timetable: flatTimetable(),
+      timetableVer: TT_VERSION,
       override: todayOverride ? {
         date: todayOverride.date,
         day: todayOverride.day,
@@ -5433,7 +5437,11 @@
         .filter(function (e) { return e && typeof e.name === 'string' && typeof e.date === 'string'; })
         .map(function (e) { return { id: e.id || uid(), name: e.name, date: e.date }; });
     }
-    if (Array.isArray(d.timetable) && d.timetable.length) timetable = unflatTimetable(d.timetable);
+    var ttOutdated = false;
+    if (Array.isArray(d.timetable) && d.timetable.length) {
+      if (d.timetableVer === TT_VERSION) timetable = unflatTimetable(d.timetable);
+      else ttOutdated = true;     /* 예전 시간표 — 새 기본 시간표를 그대로 쓴다 */
+    }
 
     if (d.override && Array.isArray(d.override.cells)) {
       todayOverride = {
@@ -5457,7 +5465,8 @@
 
     /* 인터넷이 끊겨도 쓸 수 있게 이 브라우저에도 보관 */
     writeStore(KEY_BOARD, board);
-    writeStore(KEY_TT, { grid: timetable, override: todayOverride });
+    writeStore(KEY_TT, { ver: TT_VERSION, grid: timetable, override: todayOverride });
+    if (ttOutdated && FB.user) queueCloudSave();   /* 서버의 예전 시간표를 새것으로 */
 
     renderHeader();
     renderBoardPeriods();
